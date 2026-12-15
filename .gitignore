@@ -1,0 +1,3 @@
+*.sqlite*
+*.zip
+node_modules/

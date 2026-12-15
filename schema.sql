@@ -1,0 +1,44 @@
+PRAGMA foreign_keys=ON;
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS employees(
+ id INTEGER PRIMARY KEY, name TEXT NOT NULL, title TEXT NOT NULL, department TEXT NOT NULL,
+ phone TEXT NOT NULL, joined TEXT NOT NULL, basic INTEGER NOT NULL CHECK(basic>0),
+ allowance INTEGER NOT NULL CHECK(allowance>=0), active INTEGER NOT NULL DEFAULT 1 CHECK(active IN(0,1)));
+CREATE TABLE IF NOT EXISTS batches(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,teacher INTEGER NOT NULL REFERENCES employees,schedule TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS students(id INTEGER PRIMARY KEY,name TEXT NOT NULL,phone TEXT NOT NULL,batch INTEGER REFERENCES batches,score INTEGER CHECK(score BETWEEN 0 AND 100),active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS cases(id INTEGER PRIMARY KEY,student INTEGER NOT NULL REFERENCES students,destination TEXT NOT NULL,intake TEXT NOT NULL,stage TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS attendance(id INTEGER PRIMARY KEY,student INTEGER REFERENCES students,employee INTEGER REFERENCES employees,day TEXT NOT NULL,status TEXT NOT NULL,CHECK((student IS NULL)<>(employee IS NULL)), UNIQUE(student,day), UNIQUE(employee,day));
+CREATE TABLE IF NOT EXISTS leaves(id INTEGER PRIMARY KEY,employee INTEGER NOT NULL REFERENCES employees,kind TEXT NOT NULL,start TEXT NOT NULL,finish TEXT NOT NULL CHECK(finish>=start),status TEXT DEFAULT 'Pending');
+CREATE TABLE IF NOT EXISTS invoices(id INTEGER PRIMARY KEY,student INTEGER NOT NULL REFERENCES students,service TEXT NOT NULL,due TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0));
+CREATE TABLE IF NOT EXISTS receipts(id INTEGER PRIMARY KEY,invoice INTEGER NOT NULL REFERENCES invoices,amount INTEGER NOT NULL CHECK(amount>0),day TEXT NOT NULL,method TEXT NOT NULL,ref TEXT UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS costs(id INTEGER PRIMARY KEY,employee INTEGER REFERENCES employees,period TEXT,basic INTEGER,allowance INTEGER,bonus INTEGER,deduction INTEGER,
+ vendor TEXT,category TEXT NOT NULL,description TEXT NOT NULL,amount INTEGER NOT NULL CHECK(amount>0),due TEXT NOT NULL,
+ status TEXT NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending','Approved','Paid','Declined')),
+ paid TEXT,method TEXT,ref TEXT UNIQUE,UNIQUE(employee,period),
+ CHECK((status='Paid')=(paid IS NOT NULL)),CHECK((category='Payroll')=(employee IS NOT NULL)),
+ CHECK(employee IS NULL OR (period IS NOT NULL AND amount=basic+allowance+bonus-deduction)));
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,target INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS payments_by_invoice ON receipts(invoice);
+CREATE INDEX IF NOT EXISTS paid_date ON costs(paid);
+CREATE INDEX IF NOT EXISTS receipt_date ON receipts(day);
+CREATE INDEX IF NOT EXISTS costs_status ON costs(status,due);
+CREATE INDEX IF NOT EXISTS student_batch ON students(batch);
+CREATE INDEX IF NOT EXISTS leave_by_employee ON leaves(employee,start);
+CREATE VIEW IF NOT EXISTS ledger AS SELECT i.*,i.amount-coalesce((SELECT sum(amount) FROM receipts WHERE invoice=i.id),0) balance FROM invoices i;
+CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1),academy TEXT NOT NULL,contact TEXT,address TEXT,pass INTEGER DEFAULT 60 CHECK(pass BETWEEN 1 AND 100),device TEXT,payment TEXT,email TEXT,accent TEXT,expiry TEXT);
+INSERT OR IGNORE INTO settings VALUES(1,'Pacific Academy','','Bangladesh',60,'','','','#293990','');
+CREATE TABLE IF NOT EXISTS profiles(id INTEGER PRIMARY KEY,student INTEGER UNIQUE REFERENCES students,employee INTEGER UNIQUE REFERENCES employees,photo TEXT,blood TEXT,emergency TEXT,CHECK((student IS NULL)<>(employee IS NULL)));
+CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,username TEXT UNIQUE NOT NULL,role INTEGER NOT NULL,student INTEGER REFERENCES students,employee INTEGER REFERENCES employees,hash TEXT NOT NULL,enabled INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS books(id INTEGER PRIMARY KEY,title TEXT NOT NULL,level TEXT NOT NULL,copies INTEGER NOT NULL CHECK(copies>0),fee INTEGER NOT NULL CHECK(fee>0),url TEXT);
+CREATE TABLE IF NOT EXISTS issues(id INTEGER PRIMARY KEY,student INTEGER NOT NULL REFERENCES students,book INTEGER NOT NULL REFERENCES books,issued TEXT NOT NULL,returned TEXT,invoice INTEGER UNIQUE REFERENCES invoices);
+CREATE INDEX IF NOT EXISTS book_history ON issues(student,book);
+CREATE TABLE IF NOT EXISTS rooms(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,facilities TEXT,capacity INTEGER NOT NULL CHECK(capacity>0),fee INTEGER NOT NULL CHECK(fee>0));
+CREATE TABLE IF NOT EXISTS stays(id INTEGER PRIMARY KEY,room INTEGER NOT NULL REFERENCES rooms,seat INTEGER NOT NULL,student INTEGER NOT NULL REFERENCES students,start TEXT NOT NULL,finish TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS open_bed ON stays(room,seat) WHERE finish IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS resident ON stays(student) WHERE finish IS NULL;
+CREATE TABLE IF NOT EXISTS hostel_bills(stay INTEGER REFERENCES stays,period TEXT,invoice INTEGER UNIQUE REFERENCES invoices,PRIMARY KEY(stay,period));
+CREATE TABLE IF NOT EXISTS learning(id INTEGER PRIMARY KEY,batch INTEGER NOT NULL REFERENCES batches,subject TEXT NOT NULL,kind TEXT NOT NULL,title TEXT NOT NULL,day TEXT NOT NULL,url TEXT);
+CREATE TABLE IF NOT EXISTS submissions(id INTEGER PRIMARY KEY,lesson INTEGER NOT NULL REFERENCES learning,student INTEGER NOT NULL REFERENCES students,answer TEXT,day TEXT,UNIQUE(lesson,student));
+CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,title TEXT NOT NULL,body TEXT,day TEXT NOT NULL,student INTEGER REFERENCES students);
+CREATE TABLE IF NOT EXISTS routes(id INTEGER PRIMARY KEY,name TEXT UNIQUE NOT NULL,driver TEXT NOT NULL,vehicle TEXT NOT NULL,schedule TEXT NOT NULL);
+INSERT OR IGNORE INTO books(id,title,level,copies,fee) VALUES(1,'JLPT N5 · Course book','N5',30,500),(2,'JLPT N4 · Course book','N4',25,600);
